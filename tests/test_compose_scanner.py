@@ -976,6 +976,10 @@ def test_other_mounts_are_not_sensitive_host_mounts(tmp_path, volume):
     ("{type: nfs, o: 'addr=10.0.0.1,rw', device: ':/etc'}", "hostfs:/data", []),
     ("{type: none, o: bind, device: /}", "hostfs:${TARGET:-/host}",
      ["compose-sensitive-host-mount"]),
+    # Compose rejects a mount without a target, but the host path is still reported.
+    ("{type: none, o: bind, device: /}", "{type: volume, source: hostfs}",
+     ["compose-sensitive-host-mount"]),
+    ("{type: none, o: bind, device: /}", "'hostfs:'", ["compose-sensitive-host-mount"]),
     # Not a mount of the volume: a path in the container, without a source.
     ("{type: none, o: bind, device: /}", "hostfs", []),
     # A volume that no mount uses, and a tmpfs.

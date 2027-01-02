@@ -340,14 +340,12 @@ def resolve_host_path_volumes(compose_data: Dict) -> None:
             if source not in host_paths:
                 continue
             path, volume_read_only = host_paths[source]
-            if isinstance(entry, dict):
-                target = entry.get("target")
-            else:
-                target = _split_short_volume(str(entry).strip())[1]
+            if not isinstance(entry, dict):
+                entry = {"target": _split_short_volume(str(entry).strip())[1]}
             volumes[index] = {
+                **entry,
                 "type": "bind",
                 "source": path,
-                "target": target,
                 "read_only": read_only or volume_read_only,
             }
 
