@@ -38,6 +38,11 @@ URL, has no Dockerfile on your machine, so its build is not scanned. The service
 is named in a detection gap. Its other settings in the Compose file are still
 checked, and so is its `image:` if it has one.
 
+## Fedora and CentOS Stream packages are not checked
+
+Trivy has no vulnerability data for the system packages of these images. The scan
+has a detection gap, and packages of languages such as Python are still checked.
+
 ## Compose variables use only defaults written in the file
 
 `--compose` resolves `${VAR:-default}` and `${VAR-default}` from the file, not

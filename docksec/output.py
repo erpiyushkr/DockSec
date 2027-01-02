@@ -640,9 +640,12 @@ def next_command(command: str) -> None:
 
 
 def count_by_severity(vulnerabilities: List[Dict]) -> Dict[str, int]:
-    """Count vulnerabilities by severity for the summary table."""
+    """Count vulnerabilities by severity using the fixed five-key contract."""
     counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0, "UNKNOWN": 0}
     for vuln in vulnerabilities or []:
-        severity = str(vuln.get("Severity", "UNKNOWN")).upper()
-        counts[severity] = counts.get(severity, 0) + 1
+        raw = vuln.get("Severity") if isinstance(vuln, dict) else None
+        severity = str(raw).strip().upper() if raw is not None else "UNKNOWN"
+        if severity not in counts:
+            severity = "UNKNOWN"
+        counts[severity] += 1
     return counts

@@ -144,6 +144,11 @@ class DocksecConfig:
         if self.timeout_trivy <= 0:
             raise ValueError(f"Invalid timeout_trivy: {self.timeout_trivy}. Must be positive.")
         
+        if self.timeout_docker_scout <= 0:
+            raise ValueError(
+                f"Invalid timeout_docker_scout: {self.timeout_docker_scout}. Must be positive."
+            )
+        
         if self.timeout_llm <= 0:
             raise ValueError(f"Invalid timeout_llm: {self.timeout_llm}. Must be positive.")
         
@@ -170,10 +175,11 @@ class DocksecConfig:
         
         # Validate severity levels
         valid_severities = Severity.values()
-        severity_list = [s.strip() for s in self.default_severity.split(',')]
+        severity_list = [s.strip().upper() for s in self.default_severity.split(',')]
         for severity in severity_list:
             if severity not in valid_severities:
                 raise ValueError(f"Invalid severity level: {severity}. Valid: {valid_severities}")
+        self.default_severity = ",".join(severity_list)
         
         logger.info("Configuration validated successfully")
     

@@ -440,5 +440,141 @@ services:
                 self.assertEqual(self._new(**changes), [])
 
 
+class TestVerifyImagesBaselinePaths(unittest.TestCase):
+    @staticmethod
+    def _out():
+        from types import SimpleNamespace
+        noop = lambda *a, **k: None  # noqa: E731
+        return SimpleNamespace(section=noop, success=noop, info=noop, warn=noop)
+
+    def test_cli_main_round_trips_relative_and_symlinked_dockerfile_targets(self):
+        """End-to-end cli.main() test: provenance and Dockerfile scanner findings
+        resolve to the same realpath (for both plain and symlinked paths),
+        round-trip through _to_relative, and pass back-to-back --fail-on scans."""
+        import sys
+        from docksec import cli, docker_scanner, findings as findings_mod, output, provenance
+
+        for symlink in (False, True):
+            with self.subTest(symlink=symlink), tempfile.TemporaryDirectory() as d:
+                root = os.path.realpath(d)
+                os.makedirs(os.path.join(root, ".git"))
+                if symlink:
+                    os.makedirs(os.path.join(root, "real"))
+                    real_df = os.path.join(root, "real", "Dockerfile")
+                    with open(real_df, "w", encoding="utf-8") as f:
+                        f.write("FROM python:3.12\n")
+                    os.symlink(real_df, os.path.join(root, "link.Dockerfile"))
+                    cli_target = "./link.Dockerfile"
+                    expected_rel = "./real/Dockerfile"
+                else:
+                    with open(os.path.join(root, "Dockerfile"), "w", encoding="utf-8") as f:
+                        f.write("FROM python:3.12\n")
+                    cli_target = "./Dockerfile"
+                    expected_rel = "./Dockerfile"
+                baseline_path = os.path.join(root, ".docksec-baseline.json")
+                reports_dir = os.path.join(root, "reports")
+
+                class _FakeScanner(docker_scanner.DockerSecurityScanner):
+                    def _check_tools(self):
+                        return []
+
+                def _fake_df(path, **_kwargs):
+                    return ([{
+                        "VulnerabilityID": "DL3006", "Target": path, "PkgName": "dockerfile",
+                        "InstalledVersion": "N/A", "FixedVersion": None, "Severity": "MEDIUM",
+                        "Title": "Unpinned image", "Description": "Unpinned image",
+                        "Status": "affected", "CVSS": None, "PrimaryURL": "https://example.invalid/DL3006",
+                        "Line": 1, "Source": "hadolint",
+                    }], [])
+
+                check = provenance.ImageCheck(image="python:3.12", status=provenance.UNSIGNED, line=1)
+                common = [
+                    "docksec", cli_target, "--scan-only", "--no-eol", "--verify-images",
+                    "--no-config", "--output-dir", reports_dir, "--format", "json",
+                    "--baseline", baseline_path,
+                ]
+                prev_cwd = os.getcwd()
+                try:
+                    os.chdir(root)
+                    with patch.object(docker_scanner, "DockerSecurityScanner", _FakeScanner), \
+                            patch.object(findings_mod, "scan_dockerfile_findings", side_effect=_fake_df), \
+                            patch.object(provenance, "check_images", return_value=[check]), \
+                            patch.object(output, "_console", None):
+                        with patch.object(sys, "argv", [*common, "--update-baseline"]):
+                            cli.main()
+                        with open(baseline_path, encoding="utf-8") as f:
+                            saved = json.load(f)
+                        self.assertIn(f"DL3006|{expected_rel}|dockerfile|MEDIUM", saved["fingerprints"])
+                        self.assertIn(f"image-unsigned|{expected_rel}|python|MEDIUM", saved["fingerprints"])
+                        with patch.object(sys, "argv", [*common, "--fail-on", "medium"]):
+                            cli.main()
+                finally:
+                    os.chdir(prev_cwd)
+
+    def test_verify_images_image_only_and_compose_paths(self):
+        from types import SimpleNamespace
+        from docksec import cli, provenance
+
+        fake_out = self._out()
+        with tempfile.TemporaryDirectory() as d:
+            baseline_path = os.path.join(d, ".docksec-baseline.json")
+            check = provenance.ImageCheck(image="ghcr.io/acme/api:42", status=provenance.UNSIGNED, line=None)
+            args = SimpleNamespace(
+                compose=None, image_only=True, dockerfile="Dockerfile",
+                image="ghcr.io/acme/api:42", offline=True,
+            )
+            r1 = {"json_data": []}
+            with patch("docksec.provenance.check_images", return_value=[check]):
+                cli._verify_images(fake_out, args, [], r1)
+            self.assertEqual(r1["json_data"][0]["Target"], "ghcr.io/acme/api:42")
+            self.assertIsNone(r1["json_data"][0]["Line"])
+            baseline.save_baseline(baseline_path, r1)
+            r2 = {"json_data": []}
+            with patch("docksec.provenance.check_images", return_value=[check]):
+                cli._verify_images(fake_out, args, [], r2)
+            self.assertEqual(baseline.new_findings(r2, baseline.load_baseline(baseline_path)), [])
+
+        c_args = SimpleNamespace(compose="compose.yml", image_only=False, dockerfile="Dockerfile", image=None, offline=True)
+        c_res = {"json_data": []}
+        self.assertEqual(cli._verify_images(fake_out, c_args, [], c_res), [])
+        self.assertEqual(c_res["image_signatures"][0]["status"], provenance.NOT_CHECKED)
+        self.assertEqual(c_res["json_data"], [])
+
+    def test_verify_images_ignores_cached_dockerfile_path_from_another_file(self):
+        from types import SimpleNamespace
+        from docksec import cli, provenance
+
+        check = provenance.ImageCheck(image="python:3.12", status=provenance.UNSIGNED, line=1)
+        fake_out = self._out()
+        with tempfile.TemporaryDirectory() as d:
+            root = os.path.realpath(d)
+            api_df = os.path.join(root, "api", "Dockerfile")
+            web_df = os.path.join(root, "web", "Dockerfile")
+            for df in (api_df, web_df):
+                os.makedirs(os.path.dirname(df), exist_ok=True)
+                with open(df, "w", encoding="utf-8") as f:
+                    f.write("FROM python:3.12\n")
+            baseline_path = os.path.join(root, ".docksec-baseline.json")
+            api_args = SimpleNamespace(compose=None, image_only=False, dockerfile="api/Dockerfile", image=None, offline=True)
+            web_args = SimpleNamespace(compose=None, image_only=False, dockerfile="web/Dockerfile", image=None, offline=True)
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                api_res = {"json_data": [], "dockerfile_path": api_df}
+                with patch("docksec.provenance.check_images", return_value=[check]):
+                    cli._verify_images(fake_out, api_args, [], api_res)
+                baseline.save_baseline(baseline_path, api_res)
+                web_res = {"json_data": [], "dockerfile_path": api_df}
+                with patch("docksec.provenance.check_images", return_value=[check]):
+                    cli._verify_images(fake_out, web_args, [], web_res)
+                self.assertEqual(web_res["json_data"][0]["Target"], web_df)
+                self.assertEqual(
+                    baseline.new_findings(web_res, baseline.load_baseline(baseline_path)),
+                    web_res["json_data"],
+                )
+            finally:
+                os.chdir(prev_cwd)
+
+
 if __name__ == '__main__':
     unittest.main()

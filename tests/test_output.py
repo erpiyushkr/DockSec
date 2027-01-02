@@ -38,6 +38,27 @@ def test_count_by_severity_empty():
     assert output.count_by_severity(None)["HIGH"] == 0
 
 
+def test_count_by_severity_normalizes_and_matches_report_generator(tmp_path):
+    from docksec.report_generator import ReportGenerator
+
+    vulns = [
+        {"Severity": " high "},
+        {"Severity": None},
+        {"Severity": ""},
+        {"Severity": "INFO"},
+        "not-a-dict",
+    ]
+    expected = {
+        "CRITICAL": 0,
+        "HIGH": 1,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "UNKNOWN": 4,
+    }
+    assert output.count_by_severity(vulns) == expected
+    assert ReportGenerator("app", results_dir=str(tmp_path))._count_by_severity(vulns) == expected
+
+
 def test_severity_table_shows_headers_and_counts():
     counts = {"CRITICAL": 3, "HIGH": 2, "MEDIUM": 0, "LOW": 1}
     rendered = _capture(output.severity_table, counts)

@@ -113,8 +113,13 @@ def _unchecked_signatures(results: Dict, *reason_kinds: str) -> List[str]:
     ]
 
 
+# Systems that Trivy recognizes but has no vulnerability data for. It names them
+# in the report and leaves their packages out of the results.
+_OS_WITHOUT_VULNERABILITY_DATA = {"centos-stream", "fedora"}
+
+
 def has_os_package_inventory(trivy_report: Dict) -> bool:
-    """Whether Trivy could inventory the image's OS packages.
+    """Whether Trivy could check the image's OS packages.
 
     Minimal images (distroless, ``scratch``-based, static binaries) often
     have no package database for a scanner to read, so a scan reports zero
@@ -122,8 +127,8 @@ def has_os_package_inventory(trivy_report: Dict) -> bool:
     nothing is there. Trivy signals a readable inventory two ways: an
     ``os-pkgs`` result, or a detected OS family in the report metadata
     (the metadata matters because a clean image may produce no results
-    at all). Neither present means OS-level vulnerabilities could not
-    be assessed.
+    at all). Neither present, or a family that Trivy has no data for,
+    means OS-level vulnerabilities could not be assessed.
     """
     for result in trivy_report.get("Results") or []:
         if isinstance(result, dict) and result.get("Class") == "os-pkgs":
@@ -131,7 +136,7 @@ def has_os_package_inventory(trivy_report: Dict) -> bool:
     metadata = trivy_report.get("Metadata") or {}
     os_info = metadata.get("OS") or {}
     family = str(os_info.get("Family") or "").strip().lower()
-    return bool(family) and family != "none"
+    return family not in {"", "none", *_OS_WITHOUT_VULNERABILITY_DATA}
 
 
 def coverage_notes(results: Dict, ai_ran: bool = False) -> List[str]:
@@ -317,8 +322,9 @@ def build(
     ):
         completeness.detection_gap(
             "NO_OS_PACKAGE_INVENTORY",
-            "No OS package inventory was found in this image (distroless or "
-            "scratch base?). OS-level vulnerabilities could not be assessed.",
+            "No OS package inventory that Trivy can check was found in this image "
+            "(distroless or scratch base, or Fedora or CentOS Stream?). "
+            "OS-level vulnerabilities could not be assessed.",
         )
     # A Compose scan has one image per service, so it names the ones affected.
     no_os_inventory = results.get("no_os_inventory") or []
@@ -326,9 +332,10 @@ def build(
         images = ", ".join(f"{e['service']}: {e['image']}" for e in no_os_inventory)
         completeness.detection_gap(
             "NO_OS_PACKAGE_INVENTORY",
-            f"No OS package inventory was found in the image of "
-            f"{len(no_os_inventory)} compose service(s) ({images}; distroless or "
-            f"scratch base?). OS-level vulnerabilities could not be assessed.",
+            f"No OS package inventory that Trivy can check was found in the image "
+            f"of {len(no_os_inventory)} compose service(s) ({images}; distroless or "
+            f"scratch base, or Fedora or CentOS Stream?). "
+            f"OS-level vulnerabilities could not be assessed.",
         )
     # An unknown inventory state (None, e.g. Trivy returned empty
     # stdout, or a missing key on older/cached results) is not a gap:
