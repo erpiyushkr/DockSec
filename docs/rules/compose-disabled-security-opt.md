@@ -4,7 +4,8 @@
 
 ## What it catches
 
-`security_opt` sets `apparmor:unconfined`, `seccomp:unconfined` or `systempaths=unconfined`.
+`security_opt` sets `apparmor:unconfined`, `seccomp:unconfined`, `systempaths=unconfined` or
+`label:disable`.
 
 ## Example
 
@@ -25,6 +26,10 @@ a kernel vulnerability that would have been blocked into one that is reachable.
 
 Docker also hides some paths under `/proc` and `/sys`, such as `/proc/kcore`, and makes others
 read-only, such as `/proc/sys`. `systempaths=unconfined` removes both protections.
+
+`label:disable` turns off SELinux for the container. On hosts that use it, such as Fedora and
+RHEL, SELinux keeps a process that escapes the container away from the files of the host. A
+label of your own, such as `label:type:my_app.process`, is not reported.
 
 ## How to fix it
 

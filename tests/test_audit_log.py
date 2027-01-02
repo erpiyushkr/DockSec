@@ -927,7 +927,7 @@ def test_export_vex_with_audit_log_writes_utility_record(
         "ignores:\n"
         "  - id: CVE-2023-45853\n"
         "    reason: zlib vendor fix pending\n"
-        "    expires: 2027-01-31\n"
+        "    expires: 2099-12-31\n"
         "    justification: vulnerable_code_not_present\n",
         encoding="utf-8",
     )

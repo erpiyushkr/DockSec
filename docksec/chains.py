@@ -20,6 +20,7 @@ bearing for the detection itself.
 import ipaddress
 import posixpath
 import re
+from copy import deepcopy
 from typing import Dict, List, Optional, Tuple
 
 from docksec.enums import Severity
@@ -515,6 +516,7 @@ def detect(compose_data: Optional[Dict], findings: Optional[List[Dict]] = None) 
     if not compose_data:
         return []
 
+    compose_data = deepcopy(compose_data)  # the caller keeps its own data unchanged
     services = compose_data.get("services") or {}
     if not isinstance(services, dict) or not services:
         return []

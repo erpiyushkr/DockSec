@@ -27,6 +27,12 @@ logger = get_custom_logger(__name__)
 
 DEFAULT_IGNORE_FILE = ".docksec-ignore.yml"
 
+# Keys that are easily written instead of "expires", in lower case.
+_EXPIRES_VARIANTS = {
+    'expire', 'expired', 'expiry', 'expiration',
+    'expires_on', 'expires_at', 'expiry_date', 'expiration_date',
+}
+
 
 def find_default_ignore_file(directory: Optional[str] = None) -> Optional[str]:
     """Return the default ignore file path if one exists in the directory."""
@@ -73,6 +79,11 @@ def load_ignore_file(path: str, strict: bool = False) -> Tuple[List[Dict], List[
         if not entry.get('reason'):
             warnings.append(f"Ignore entry '{entry_id}' has no 'reason'; add one for auditability")
 
+        if 'expires' not in entry and (key := _misspelled_expires(entry)):
+            # Applying it would turn a temporary waiver into a permanent one.
+            warnings.append(f"Ignore entry '{entry_id}' has '{key}'; did you mean 'expires'? Entry skipped")
+            continue
+
         expires = entry.get('expires')
         if expires is not None:
             expiry = _parse_date(expires)
@@ -88,6 +99,18 @@ def load_ignore_file(path: str, strict: bool = False) -> Tuple[List[Dict], List[
                        'justification': entry.get('justification')})
 
     return active, warnings
+
+
+def _misspelled_expires(entry: Dict) -> Optional[str]:
+    """Return a key such as "expire", "expiry" or "exipres" that means "expires".
+
+    Only whole keys count, so a note such as "expiry_note" changes nothing.
+    """
+    for key in entry:
+        name = str(key).lower()
+        if name in _EXPIRES_VARIANTS or sorted(name) == sorted('expires'):
+            return str(key)
+    return None
 
 
 def _parse_date(value) -> Optional[date]:

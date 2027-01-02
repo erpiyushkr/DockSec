@@ -98,7 +98,7 @@ class FixResult:
         return self.findings_before - self.findings_after
 
     def diff(self, path: str = "Dockerfile") -> str:
-        return "".join(
+        text = "".join(
             difflib.unified_diff(
                 self.original_content.splitlines(keepends=True),
                 self.new_content.splitlines(keepends=True),
@@ -106,6 +106,8 @@ class FixResult:
                 tofile=f"b/{path}",
             )
         )
+        # A byte that is not UTF-8 cannot be printed; show it as "?".
+        return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def working_tree_is_dirty(path: str) -> Optional[bool]:
@@ -366,8 +368,11 @@ def apply_to_dockerfile(
     """
     result = FixResult()
 
-    # newline="" here and below keeps the line endings of the file as they are.
-    with open(dockerfile_path, "r", encoding="utf-8", newline="") as handle:
+    # Here and below, newline="" keeps the line endings of the file as they are, and
+    # surrogateescape keeps bytes that are not UTF-8.
+    with open(
+        dockerfile_path, "r", encoding="utf-8", errors="surrogateescape", newline=""
+    ) as handle:
         result.original_content = handle.read()
 
     lines = result.original_content.splitlines(keepends=True)
@@ -410,7 +415,9 @@ def apply_to_dockerfile(
         shutil.copy2(dockerfile_path, backup_path)
         result.backup_path = backup_path
 
-    with open(dockerfile_path, "w", encoding="utf-8", newline="") as handle:
+    with open(
+        dockerfile_path, "w", encoding="utf-8", errors="surrogateescape", newline=""
+    ) as handle:
         handle.write(result.new_content)
 
     return result

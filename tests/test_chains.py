@@ -5,6 +5,7 @@ survives --scan-only, works offline, and returns the same answer twice.
 """
 
 import unittest
+from copy import deepcopy
 
 from docksec import chains
 
@@ -1081,13 +1082,20 @@ class TestSharedVolumeEscalation(unittest.TestCase):
         self.assertNotIn("/etc", shared[0]["title"])
 
     def test_named_volume_that_binds_a_host_path_is_a_host_mount(self):
-        stack = _stack({
-            "web": {"image": "nginx", "ports": ["80:80"], "volumes": ["hostfs:/host"]},
-        })
-        stack["volumes"] = {"hostfs": {"driver_opts": {"type": "none", "o": "bind", "device": "/etc"}}}
-        found = chains.detect(stack)
-        self.assertEqual([c["chain_id"] for c in found], ["chain-exposed-host-mount"])
-        self.assertIn("/etc", found[0]["title"] + found[0]["narrative"])
+        # The last two have no target.
+        for mount in ("hostfs:/host", "hostfs:/host:ro", "hostfs:", {"source": "hostfs"}):
+            with self.subTest(mount=mount):
+                stack = _stack({
+                    "web": {"image": "nginx", "ports": ["80:80"], "volumes": [mount]},
+                })
+                stack["volumes"] = {
+                    "hostfs": {"driver_opts": {"type": "none", "o": "bind", "device": "/etc"}}
+                }
+                original = deepcopy(stack)
+                found = chains.detect(stack)
+                self.assertEqual([c["chain_id"] for c in found], ["chain-exposed-host-mount"])
+                self.assertIn("/etc", found[0]["title"] + found[0]["narrative"])
+                self.assertEqual(stack, original)
 
 
 class TestChainQuality(unittest.TestCase):

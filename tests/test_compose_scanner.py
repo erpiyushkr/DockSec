@@ -1020,12 +1020,20 @@ def test_docker_socket_mount_emits_only_the_socket_rule(tmp_path):
     ("security_opt: ['seccomp : unconfined']", "compose-disabled-security-opt"),
     ("security_opt: ['apparmor:unconfined']", "compose-disabled-security-opt"),
     ("security_opt: ['systempaths=unconfined']", "compose-disabled-security-opt"),
+    ("security_opt: ['label:disable']", "compose-disabled-security-opt"),
+    ("security_opt: ['label=disable']", "compose-disabled-security-opt"),
     ("security_opt: ['no-new-privileges:false']", "compose-no-new-privileges"),
     ("security_opt: ['no-new-privileges=false']", "compose-no-new-privileges"),
 ])
 def test_every_spelling_of_an_option_is_found(tmp_path, setting, rule_id):
     """Only one spelling was compared, so the others could pass (#403)."""
     assert rule_id in _rule_ids(tmp_path, f"{{image: 'app:1', {setting}}}")
+
+
+@pytest.mark.parametrize("option", ["label:type:my_app.process", "label=level:s0:c1,c2"])
+def test_custom_selinux_label_is_not_a_disabled_profile(tmp_path, option):
+    ids = _rule_ids(tmp_path, f"{{image: 'app:1', security_opt: ['{option}']}}")
+    assert "compose-disabled-security-opt" not in ids
 
 
 @pytest.mark.parametrize("setting, rule_id", [

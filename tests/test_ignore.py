@@ -110,6 +110,56 @@ def test_timestamp_expiry_skips_only_invalid_entry(tmp_path, expires):
     assert "invalid 'expires'" in warnings[0]
 
 
+@pytest.mark.parametrize(
+    "key", ["expire", "expiry", "expired", "Expires", "exipres", "expiration",
+            "expires_on", "expires_at", "expiry_date", "expiration_date"]
+)
+def test_misspelled_expires_skips_the_entry(tmp_path, key):
+    """A temporary waiver must not become permanent because of a typing mistake."""
+    path = _write(
+        tmp_path,
+        "ignores:\n"
+        "  - id: INVALID\n"
+        "    reason: temporary\n"
+        f"    {key}: 2020-01-01\n"
+        "  - id: VALID\n"
+        "    reason: permanent\n",
+    )
+
+    entries, warnings = load_ignore_file(path)
+
+    assert [entry["id"] for entry in entries] == ["VALID"]
+    assert warnings == [
+        f"Ignore entry 'INVALID' has '{key}'; did you mean 'expires'? Entry skipped"
+    ]
+
+
+def test_other_extra_keys_keep_the_entry(tmp_path):
+    path = _write(
+        tmp_path,
+        "ignores:\n"
+        "  - id: CVE-2024-1111\n"
+        "    reason: not reachable\n"
+        "    owner: platform\n"
+        "    ticket: 42\n"
+        "    status: not_affected\n"
+        "    export: false\n"
+        "    2026: note\n"
+        "    expiry_note: reviewed every year\n"
+        "    expiration_reason: none\n"
+        "    expires_note: permanent\n"
+        "  - id: CVE-2024-2222\n"
+        "    reason: fix pending\n"
+        "    expires: 2099-12-31\n"
+        "    expiry: agreed with the vendor\n",
+    )
+
+    entries, warnings = load_ignore_file(path)
+
+    assert [entry["id"] for entry in entries] == ["CVE-2024-1111", "CVE-2024-2222"]
+    assert warnings == []
+
+
 @pytest.mark.parametrize("raw_id", ['"   "', '"\\t\\n"', '""', "null"])
 def test_whitespace_or_empty_id_is_skipped_with_warning(tmp_path, raw_id):
     path = _write(
