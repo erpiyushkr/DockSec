@@ -648,6 +648,36 @@ class TestDockerSecurityScanner(unittest.TestCase):
         self.assertEqual(cached["json_data"], [finding])
         self.assertEqual(mock_findings.call_count, 2)
 
+    @patch('docksec.findings.scan_dockerfile_findings')
+    @patch('docksec.docker_scanner.DockerSecurityScanner.scan_image', return_value=(True, "ok"))
+    @patch('docksec.docker_scanner.DockerSecurityScanner.scan_image_json', return_value=(True, []))
+    def test_cached_result_is_not_reused_for_a_dockerfile_elsewhere(self, _json, _image, mock_findings):
+        """The findings hold the path, which reports show and a baseline compares."""
+        from docksec.docker_scanner import DockerSecurityScanner, ScanResultsCache
+
+        mock_findings.side_effect = lambda path, **_: (
+            [{"VulnerabilityID": "DS002", "Severity": "HIGH", "Title": "root", "Target": path}], []
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [os.path.join(folder, name) for name in ("api.Dockerfile", "web.Dockerfile")]
+            for path in paths:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("FROM alpine:3.22\n")
+            scanner = DockerSecurityScanner.__new__(DockerSecurityScanner)
+            scanner.image_name = "test:latest"
+            scanner.use_cache = True
+            scanner.cache = ScanResultsCache(folder)
+            scanner._cache_image_id = Mock(return_value="sha256:abc")
+
+            found = []
+            for scanner.dockerfile_path in (*paths, *paths):
+                results = scanner.run_full_scan()
+                found.append((results["dockerfile_path"], results["json_data"][0]["Target"]))
+
+        self.assertEqual(found, [(path, path) for path in (*paths, *paths)])
+        # Each file still reuses its own result.
+        self.assertEqual(mock_findings.call_count, 2)
+
     @patch('docksec.docker_scanner.DockerSecurityScanner.scan_image', return_value=(True, "ok"))
     @patch('docksec.docker_scanner.DockerSecurityScanner.scan_image_json')
     def test_online_scan_does_not_reuse_an_offline_result(self, mock_json, _image):

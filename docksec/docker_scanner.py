@@ -510,13 +510,14 @@ class DockerSecurityScanner:
         return self.image_name
 
     def _dockerfile_fingerprint(self) -> str:
-        """Content hash of the Dockerfile so cached full-scan results are never
-        reused across different Dockerfiles that share an image."""
+        """Path and content hash of the Dockerfile, so cached full-scan results
+        are never reused across different Dockerfiles that share an image. The
+        path counts too, because every Dockerfile finding holds it."""
         if not self.dockerfile_path:
             return "no-dockerfile"
         try:
             with open(self.dockerfile_path, 'rb') as f:
-                return hashlib.md5(f.read()).hexdigest()
+                return f"{self.dockerfile_path}:{hashlib.md5(f.read()).hexdigest()}"
         except OSError:
             return f"unreadable:{self.dockerfile_path}"
 
