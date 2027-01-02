@@ -92,12 +92,28 @@ def test_trivy_with_old_or_missing_db_warns(monkeypatch, age_days):
     assert result.fix == doctor.DB_DOWNLOAD_COMMAND
 
 
-@pytest.mark.parametrize("version", ["0.69.4", "0.69.5", "0.69.6"])
+@pytest.mark.parametrize(
+    "version", ["0.69.4", "0.69.5", "0.69.6", "v0.69.5-rc1", "0.69.6+build1"]
+)
 def test_compromised_trivy_fails(monkeypatch, version):
     fake_tools(monkeypatch, stdout=trivy_json(version=version))
     result = doctor.check_trivy()
     assert result.status == doctor.FAIL
     assert "compromised" in result.message
+
+
+def test_trivy_without_a_release_version_fails(monkeypatch):
+    """A scan refuses such a binary, so doctor must not call it OK."""
+    fake_tools(monkeypatch, stdout=trivy_json(version="dev"))
+    result = doctor.check_trivy()
+    assert result.status == doctor.FAIL
+    assert "not a release" in result.message
+
+
+@pytest.mark.parametrize("version", ["0.69.40", "0.74.0-rc1"])
+def test_other_trivy_versions_pass(monkeypatch, version):
+    fake_tools(monkeypatch, stdout=trivy_json(version=version))
+    assert doctor.check_trivy().status == doctor.OK
 
 
 def test_unreadable_trivy_output_fails(monkeypatch):

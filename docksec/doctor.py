@@ -23,6 +23,11 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from docksec import output
+from docksec.docker_scanner import (
+    COMPROMISED_TRIVY_VERSIONS,
+    _numeric_core,
+    trivy_version,
+)
 from docksec.enums import LLMProvider
 from docksec.project_config import (
     ConfigFileError,
@@ -35,9 +40,6 @@ OK = "OK"
 WARN = "WARN"
 FAIL = "FAIL"
 
-# Releases published or affected by the March 2026 supply-chain attack
-# (GHSA-69fq-xp46-6x23, CVE-2026-33634).
-COMPROMISED_TRIVY_VERSIONS = frozenset({"0.69.4", "0.69.5", "0.69.6"})
 TRIVY_DB_MAX_AGE_DAYS = 7
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 
@@ -110,13 +112,22 @@ def check_trivy() -> CheckResult:
         )
 
     version = str(data["Version"]).lstrip("v")
-    if version in COMPROMISED_TRIVY_VERSIONS:
+    # Judged like in a scan, which refuses both kinds of version.
+    if _numeric_core(version) in COMPROMISED_TRIVY_VERSIONS:
         return CheckResult(
             name,
             FAIL,
             f"version {version} is a known-compromised release (GHSA-69fq-xp46-6x23)",
             "Remove it, rotate any credentials it could read, and install another "
             f"version: {TRIVY_INSTALL_URL}",
+        )
+
+    if trivy_version(f"Version: {version}") is None:
+        return CheckResult(
+            name,
+            FAIL,
+            f"version {version} is not a release, so a scan refuses to run it",
+            f"Install a released version: {TRIVY_INSTALL_URL}",
         )
 
     updated_at = (data.get("VulnerabilityDB") or {}).get("UpdatedAt")
