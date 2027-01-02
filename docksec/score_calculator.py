@@ -65,6 +65,7 @@ logger = get_custom_logger(__name__)
 #      recognizes rootless socket paths while ignoring container destinations;
 #      short-syntax volume splitting preserves balanced ${...} interpolations
 #      and Windows drive letters without moving sensitive-host-mount results
+#  20: security_opt label=disable is scored like the other disabled profiles
 #
 # Priority tiers are not a scoring input: EPSS and CISA KEV annotation run
 # before scoring in the CLI and set Priority (KEV forces Fix Now), but the
@@ -72,7 +73,7 @@ logger = get_custom_logger(__name__)
 # changes the fix order, never the score, and adding those signals needed
 # no version bump. Pinned by
 # test_priority_and_exploitation_signals_do_not_move_the_score.
-SCORE_VERSION = 19
+SCORE_VERSION = 20
 
 
 class SecurityScoreCalculator:
