@@ -11,7 +11,7 @@ inputs:
     required: false
     default: 'Dockerfile'
   image:
-    description: 'Docker image name to scan'
+    description: 'Docker image name to scan. Cannot be combined with compose.'
     required: false
   compose:
     description: 'Path to docker-compose file to scan'

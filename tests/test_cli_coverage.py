@@ -325,6 +325,14 @@ def test_bad_config_file_exits_2_and_records_usage_error(
             ["--ai-only", "--scan-only", "Dockerfile"],
             "--ai-only and --scan-only cannot be used together",
         ),
+        (
+            ["--compose", "docker-compose.yml", "-i", "test:latest"],
+            "--compose and -i/--image cannot be used together",
+        ),
+        (
+            ["Dockerfile", "--compose", "docker-compose.yml"],
+            "--compose and a Dockerfile path cannot be used together",
+        ),
         (["MissingDockerfile"], "Dockerfile not found at MissingDockerfile"),
         (["--image-only"], "Image name is required for image-only scanning"),
         (
@@ -343,6 +351,8 @@ def test_bad_config_file_exits_2_and_records_usage_error(
         "image-only-with-ai-only",
         "image-only-with-scan-only",
         "ai-only-with-scan-only",
+        "compose-with-image",
+        "compose-with-dockerfile",
         "dockerfile-not-found",
         "image-only-without-image",
         "compose-auto-detect-fails",

@@ -1009,6 +1009,16 @@ def _main_impl(audit_state: _AuditState) -> int:
         output.error("--dry-run applies to --fix; it has no effect on its own")
         return 2
 
+    # A Compose scan reads the Dockerfiles and images its services name. Anything
+    # else would be dropped, and the run would pass without having scanned it.
+    if args.compose and (args.image or args.dockerfile):
+        target = "-i/--image" if args.image else "a Dockerfile path"
+        output.error(
+            f"--compose and {target} cannot be used together (a Compose scan covers "
+            f"the images and Dockerfiles of its services; run a separate scan)"
+        )
+        return 2
+
     if args.image_only and args.ai_only:
         output.error("--image-only and --ai-only cannot be used together (AI analysis requires a Dockerfile)")
         return 2
