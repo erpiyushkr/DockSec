@@ -744,6 +744,17 @@ class TestApplyToDockerfile(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), expected.replace("\n", newline).encode())
                     self.assertEqual(Path(result.backup_path).read_bytes(), original)
 
+    def test_bytes_that_are_not_utf8_stay_as_they_are(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Dockerfile"
+            original = b"# Jos\xe9\nFROM alpine:3.22\nADD a /app/\nUSER 1000\n"
+            path.write_bytes(original)
+            result = autofix.apply_to_dockerfile(str(path), _plan(["DL3020"]))
+            self.assertEqual(path.read_bytes(), original.replace(b"ADD", b"COPY"))
+            # The terminal gets text it can print.
+            self.assertIn(" # Jos?\n", result.diff())
+            result.diff().encode("utf-8")
+
     def test_an_empty_file_does_not_crash(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "Dockerfile"
