@@ -665,6 +665,23 @@ class TestOsPackageInventory(unittest.TestCase):
         report = {"Metadata": {"OS": {"Family": "alpine"}}, "Results": None}
         self.assertTrue(completeness_mod.has_os_package_inventory(report))
 
+    def test_os_without_vulnerability_data_is_not_an_inventory(self):
+        # Trivy names the system, logs "Unsupported os" and leaves its packages
+        # out of the results. Packages of a language are still there.
+        for family in ("centos-stream", "fedora"):
+            for results in (None, [{"Target": "Python", "Class": "lang-pkgs"}]):
+                with self.subTest(family=family, results=results):
+                    report = {"Metadata": {"OS": {"Family": family}}, "Results": results}
+                    self.assertFalse(completeness_mod.has_os_package_inventory(report))
+
+    def test_os_package_result_counts_for_every_os(self):
+        # A Trivy version that can check the system reports its packages.
+        report = {
+            "Metadata": {"OS": {"Family": "fedora"}},
+            "Results": [{"Target": "app (fedora 43)", "Class": "os-pkgs"}],
+        }
+        self.assertTrue(completeness_mod.has_os_package_inventory(report))
+
     def test_missing_inventory_is_a_detection_gap(self):
         results = {
             "json_data": [],

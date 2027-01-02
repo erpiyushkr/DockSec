@@ -241,6 +241,46 @@ def _is_true(value) -> bool:
     return str(value).lower() in ("true", "yes", "on", "y")
 
 
+def _split_short_volume(spec: str) -> List[str]:
+    """Split a short-syntax volume at colons outside balanced ``${...}`` interpolations.
+
+    Unbalanced ``${`` openers without a matching ``}`` are treated as literal
+    text so colons still delimit ``source:target[:mode]`` predictably.
+    """
+    parts = []
+    current = []
+    brace_depth = 0
+    index = 0
+    while index < len(spec):
+        if spec[index:index + 2] == "${" and "}" in spec[index + 2:]:
+            brace_depth += 1
+            current.extend(("$", "{"))
+            index += 2
+            continue
+        char = spec[index]
+        if char == "}" and brace_depth:
+            brace_depth -= 1
+            current.append(char)
+            index += 1
+            continue
+        if char == ":" and brace_depth == 0:
+            is_windows_drive = (
+                index == 1
+                and spec[0].isalpha()
+                and index + 1 < len(spec)
+                and spec[index + 1] in ("/", "\\")
+            )
+            if not is_windows_drive:
+                parts.append("".join(current))
+                current = []
+                index += 1
+                continue
+        current.append(char)
+        index += 1
+    parts.append("".join(current))
+    return parts
+
+
 def _parse_volume(entry) -> Optional[Tuple[str, bool]]:
     """Return ``(source, read_only)`` for a named volume or host bind mount, else ``None``."""
     if isinstance(entry, dict):
@@ -255,7 +295,7 @@ def _parse_volume(entry) -> Optional[Tuple[str, bool]]:
     text = str(entry).strip()
     if ":" not in text:
         return None
-    parts = text.split(":")
+    parts = _split_short_volume(text)
     source = parts[0].strip()
     if not source:
         return None
@@ -273,10 +313,93 @@ def _normalize_posix_path(path: str) -> str:
 
 
 def _mounts_docker_socket(entry) -> bool:
-    """Return True if a volume entry names the Docker socket on either side."""
-    source, _ = _parse_volume(entry) or ("", False)
-    # Matching /run/docker.sock also covers /var/run/docker.sock, the same socket.
-    return "/run/docker.sock" in f"{entry} {_normalize_posix_path(source)}"
+    """Return True if the host source is a Docker socket (short or long syntax).
+
+    Matches known rootful and rootless socket paths (``/var/run/docker.sock``,
+    ``/run/docker.sock``, ``/run/user/<uid>/.../docker.sock``), explicit home
+    paths (``~/.docker/run/docker.sock``, ``$HOME/.docker/run/docker.sock``),
+    ``$XDG_RUNTIME_DIR/.../docker.sock`` mounts, ``${VAR:-default}`` /
+    ``${VAR-default}`` fallbacks resolving to a socket, and bare socket-named
+    variables (``*DOCKER*SOCK`` / ``*DOCKER*SOCKET``).
+
+    Trade-off: relative host paths (such as ``./docker.sock`` or ``../run/docker.sock``),
+    arbitrary ``${DIR}/docker.sock`` prefixes, and container-side targets are
+    intentionally excluded to prevent false positives on local project sockets.
+    """
+    parsed = _parse_volume(entry)
+    if not parsed:
+        return False
+
+    source, _ = parsed
+    source = source.rstrip("/")
+
+    def is_known_path(path: str) -> bool:
+        normalized = _normalize_posix_path(path)
+        return (
+            normalized in ("/var/run/docker.sock", "/run/docker.sock")
+            or re.fullmatch(
+                r"/run/user/\d+/(?:[^/]+/)*docker\.sock", normalized
+            ) is not None
+        )
+
+    def is_socket_source(candidate: str) -> bool:
+        candidate = candidate.rstrip("/")
+        if not candidate:
+            return False
+
+        # 1. Explicit home-directory tilde (~/.docker/run/docker.sock)
+        if candidate.startswith("~/"):
+            rel_home = posixpath.normpath(candidate[2:].lstrip("/"))
+            return not rel_home.startswith("..") and rel_home == ".docker/run/docker.sock"
+
+        # 2. ${VAR:-default} and ${VAR-default} (excluding :? and :+) with optional /suffix
+        var_default = re.fullmatch(
+            r"\$\{[A-Za-z_][A-Za-z0-9_]*:-?([^}:+?][^}]*)\}(?:/(.*))?", candidate
+        )
+        if var_default:
+            default_val = var_default.group(1).rstrip("/")
+            suffix = (var_default.group(2) or "").lstrip("/")
+            resolved = posixpath.join(default_val, suffix) if suffix else default_val
+            return is_socket_source(resolved)
+
+        # 3. Variables known to point at a runtime dir, HOME, or Docker socket
+        var_prefix = re.fullmatch(
+            r"(?:\$([A-Za-z_][A-Za-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\})(?:/(.*))?",
+            candidate,
+        )
+        if var_prefix:
+            var_name = var_prefix.group(1) or var_prefix.group(2)
+            suffix = var_prefix.group(3)
+            if suffix is None:
+                # Deliberate conservative heuristic: bare variables like $DOCKER_SOCK or
+                # ${DOCKER_HOST_SOCK} have no path value statically, so match only names
+                # explicitly naming a Docker socket (unlike arbitrary ${DIR}/docker.sock).
+                upper = var_name.upper()
+                return "DOCKER" in upper and upper.endswith(("SOCK", "SOCKET"))
+            norm_suffix = posixpath.normpath(suffix.lstrip("/"))
+            if norm_suffix.startswith(".."):
+                return False
+            if var_name == "XDG_RUNTIME_DIR":
+                return re.fullmatch(r"(?:[^/]+/)*docker\.sock", norm_suffix) is not None
+            if var_name == "HOME" and norm_suffix == ".docker/run/docker.sock":
+                return True
+            return False
+
+        # 4. Absolute host paths only (relative paths resolve against the compose directory)
+        if candidate.startswith("/"):
+            return is_known_path(candidate)
+
+        return False
+
+    if is_socket_source(source):
+        return True
+    # Under a malformed unclosed interpolation (e.g. "${UNCLOSED:/var/run/docker.sock:/s"),
+    # fall back to inspecting the next colon segment when a target still follows.
+    if isinstance(entry, str) and "${" in source and "}" not in source:
+        parts = _split_short_volume(entry.strip())
+        if len(parts) >= 3:
+            return is_socket_source(parts[1].strip())
+    return False
 
 
 def _is_sensitive_host_path(source: str) -> bool:

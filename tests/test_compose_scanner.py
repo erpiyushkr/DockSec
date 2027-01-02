@@ -890,6 +890,33 @@ def _rule_ids(tmp_path, service_yaml):
     ("/var/run/./docker.sock:/s", "compose-docker-socket-mount"),
     ("/var/run/x/../docker.sock:/s", "compose-docker-socket-mount"),
     ("{type: bind, source: /run//docker.sock, target: /s}", "compose-docker-socket-mount"),
+    ("/run/docker.sock/:/s", "compose-docker-socket-mount"),
+    ("/run/user/1000/docker.sock:/s", "compose-docker-socket-mount"),
+    ("/run/user/1000/podman/docker.sock:/s", "compose-docker-socket-mount"),
+    ("/run/user/1000/nested/docker.sock:/s", "compose-docker-socket-mount"),
+    ("~/.docker/run/docker.sock:/s", "compose-docker-socket-mount"),
+    ("~/.docker//run/docker.sock:/s", "compose-docker-socket-mount"),
+    ("~/./.docker/run/docker.sock:/s", "compose-docker-socket-mount"),
+    ("~/.docker/run/docker.sock/:/s", "compose-docker-socket-mount"),
+    ("'${HOME}/.docker/run/docker.sock:/s'", "compose-docker-socket-mount"),
+    ("$HOME/.docker/run/docker.sock:/s", "compose-docker-socket-mount"),
+    ("'${XDG_RUNTIME_DIR}/docker.sock/:/var/run/docker.sock'", "compose-docker-socket-mount"),
+    ("$XDG_RUNTIME_DIR/docker.sock:/s", "compose-docker-socket-mount"),
+    ("$XDG_RUNTIME_DIR/docker.sock/:/s", "compose-docker-socket-mount"),
+    ("$XDG_RUNTIME_DIR/podman/docker.sock:/s", "compose-docker-socket-mount"),
+    ("'${XDG_RUNTIME_DIR}//docker.sock:/s'", "compose-docker-socket-mount"),
+    ("'${XDG_RUNTIME_DIR}/./docker.sock:/s'", "compose-docker-socket-mount"),
+    ("${XDG_RUNTIME_DIR:-/run/user/1000}/docker.sock:/s", "compose-docker-socket-mount"),
+    ("${XDG_RUNTIME_DIR:-/run/user/1000}/podman/docker.sock:/s", "compose-docker-socket-mount"),
+    ("${XDG_RUNTIME_DIR:-/run/user/1000}//./docker.sock:/s", "compose-docker-socket-mount"),
+    ("${DOCKER_SOCK:-/var/run/docker.sock}:/s", "compose-docker-socket-mount"),
+    ("${DOCKER_SOCK-/var/run/docker.sock}:/s", "compose-docker-socket-mount"),
+    ("${SOCK:-/var/run/docker.sock}:/s", "compose-docker-socket-mount"),
+    ("${ANY_VAR:-/run/user/1000}/docker.sock:/s", "compose-docker-socket-mount"),
+    ("'${DOCKER_SOCK}:/s'", "compose-docker-socket-mount"),
+    ("$DOCKER_SOCK:/s", "compose-docker-socket-mount"),
+    ("'${DOCKER_HOST_SOCK}:/s'", "compose-docker-socket-mount"),
+    ("{type: bind, source: '${DOCKER_HOST_SOCK}', target: /s}", "compose-docker-socket-mount"),
     ("'${XDG_RUNTIME_DIR}/docker.sock:/var/run/docker.sock'", "compose-docker-socket-mount"),
 ])
 def test_host_mount_is_found_in_every_spelling(tmp_path, volume, rule_id):
@@ -910,6 +937,29 @@ def test_host_mount_is_found_in_every_spelling(tmp_path, volume, rule_id):
     "/srv/run:/r",
     "{type: bind, source: /etcetera, target: /e}",
     "{type: bind, source: /running, target: /r}",
+    "./docker.sock:/s",
+    "./run/docker.sock:/s",
+    "./var/run/docker.sock:/s",
+    "../../var/run/docker.sock:/s",
+    "../run/user/1000/docker.sock:/s",
+    "/tmp/docker.sock:/s",
+    "/srv/run/docker.sock:/s",
+    "../tmp/docker.sock:/s",
+    "../../tmp/docker.sock:/s",
+    "docker.sock:/var/run/docker.sock",
+    "run/docker.sock:/s",
+    "/tmp/harmless:/var/run/docker.sock",
+    "/~/.docker/run/docker.sock:/s",
+    "'${CUSTOM_DIR}/docker.sock:/s'",
+    "'${BUILD_DIR}/docker.sock:/s'",
+    "$XDG_RUNTIME_DIR:/s",
+    "'${XDG_RUNTIME_DIR}/other.sock:/s'",
+    "'${DOCKER_SOCK:?required}:/s'",
+    "'${DOCKER_SOCK:+/var/run/docker.sock}:/s'",
+    "${XDG_RUNTIME_DIR:-/tmp}/docker.sock:/s",
+    "${DOCKER_SOCK:-/tmp/docker.sock}:/s",
+    "./fake.sock:/var/run/docker.sock",
+    "{type: bind, source: ./fake.sock, target: /var/run/docker.sock}",
 ])
 def test_other_mounts_are_not_sensitive_host_mounts(tmp_path, volume):
     ids = _rule_ids(tmp_path, f"{{image: 'app:1', volumes: [{volume}]}}")
@@ -2010,3 +2060,56 @@ def test_an_image_only_service_with_a_missing_image_is_tried_once(tmp_path, monk
 
     assert scanner.call_count == 1
     assert [entry["service"] for entry in results["failed_services"]] == ["app"]
+
+
+@pytest.mark.parametrize("volume", [
+    "/run/user/1000/docker.sock/extra:/s",
+    "/run/user/not-a-uid/docker.sock:/s",
+])
+def test_non_socket_run_user_paths_are_not_docker_socket_mounts(tmp_path, volume):
+    ids = _rule_ids(tmp_path, f"{{image: 'app:1', volumes: [{volume}]}}")
+    assert "compose-docker-socket-mount" not in ids
+    assert "compose-sensitive-host-mount" in ids
+
+
+@pytest.mark.parametrize("spec, expected", [
+    ("/var/run/docker.sock:/s", ["/var/run/docker.sock", "/s"]),
+    ("/etc:/e:ro,z", ["/etc", "/e", "ro,z"]),
+    ("${HOST_ETC:-/etc}:/e:ro,z", ["${HOST_ETC:-/etc}", "/e", "ro,z"]),
+    ("${A:-${B:-/etc}}:/e:ro", ["${A:-${B:-/etc}}", "/e", "ro"]),
+    (r"C:\var\run\docker.sock:/s", [r"C:\var\run\docker.sock", "/s"]),
+    ("C:/data:/data:ro,z", ["C:/data", "/data", "ro,z"]),
+    ("${UNCLOSED:/data:/app:ro", ["${UNCLOSED", "/data", "/app", "ro"]),
+    ("${UNCLOSED:/var/run/docker.sock:/s", ["${UNCLOSED", "/var/run/docker.sock", "/s"]),
+])
+def test_split_short_volume_cases(spec, expected):
+    from docksec.chains import _split_short_volume
+
+    assert _split_short_volume(spec) == expected
+
+
+def test_parse_volume_consumers_with_interpolations_and_modes(tmp_path):
+    from docksec.chains import (
+        _mounts_docker_socket,
+        _parse_volume,
+        _sensitive_host_mounts,
+    )
+
+    # Unbalanced ${ falls back to standard colon splitting and still catches a following socket segment
+    assert _parse_volume("${UNCLOSED:/var/run/docker.sock:/s") == ("${UNCLOSED", False)
+    assert _mounts_docker_socket("${UNCLOSED:/var/run/docker.sock:/s")
+    assert not _mounts_docker_socket("${UNCLOSED:/tmp/harmless:/var/run/docker.sock")
+    assert _sensitive_host_mounts({"volumes": ["${UNCLOSED:/etc:/e:ro"]}) == []
+
+    # Windows drive letters stay intact as the host source
+    assert _parse_volume(r"C:\var\run\docker.sock:/s") == (r"C:\var\run\docker.sock", False)
+    assert _parse_volume("C:/data:/data:ro,z") == ("C:/data", True)
+
+    # Mode suffixes and defaults are preserved across _parse_volume consumers
+    assert _parse_volume("${HOST_ETC:-/etc}:/e:ro,z") == ("${HOST_ETC:-/etc}", True)
+    assert _sensitive_host_mounts({"volumes": ["/etc:/e:ro,z"]}) == [
+        {"path": "/etc", "read_only": True}
+    ]
+    assert "compose-sensitive-host-mount" in _rule_ids(
+        tmp_path, "{image: 'app:1', volumes: ['${HOST_ETC:-/etc}:/e:ro,z']}"
+    )

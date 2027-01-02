@@ -1319,29 +1319,10 @@ class ReportGenerator:
         )
 
     def _count_by_severity(self, vulnerabilities: List[Dict]) -> Dict[str, int]:
-        """
-        Count vulnerabilities by severity level.
+        """Count vulnerabilities by severity level."""
+        from docksec.output import count_by_severity
 
-        Args:
-            vulnerabilities: List of vulnerability dictionaries
-
-        Returns:
-            Dictionary mapping severity to count
-        """
-        severity_counts = {
-            "CRITICAL": 0,
-            "HIGH": 0,
-            "MEDIUM": 0,
-            "LOW": 0,
-            "UNKNOWN": 0,
-        }
-        for vuln in vulnerabilities:
-            severity = vuln.get("Severity", "UNKNOWN")
-            if severity in severity_counts:
-                severity_counts[severity] += 1
-            else:
-                severity_counts["UNKNOWN"] += 1
-        return severity_counts
+        return count_by_severity(vulnerabilities)
 
     def generate_all_reports(self, results: Dict, formats=None) -> Dict[str, str]:
         """

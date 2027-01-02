@@ -270,6 +270,33 @@ class TestDocksecConfigResultsDir(unittest.TestCase):
         finally:
             importlib.reload(config_mod)
 
+    def test_default_severity_accepts_and_normalizes_case(self):
+        from docksec.config_manager import DocksecConfig
+
+        cfg = DocksecConfig(default_severity="critical, high")
+        self.assertEqual(cfg.default_severity, "CRITICAL,HIGH")
+
+        with patch.dict(os.environ, {"DOCKSEC_DEFAULT_SEVERITY": "low,medium"}):
+            env_cfg = DocksecConfig.from_env()
+        self.assertEqual(env_cfg.default_severity, "LOW,MEDIUM")
+
+        for bad in ("invalid", "", "high, "):
+            with self.subTest(default_severity=bad):
+                with self.assertRaises(ValueError):
+                    DocksecConfig(default_severity=bad)
+
+    def test_timeout_docker_scout_must_be_positive(self):
+        from docksec.config_manager import DocksecConfig
+
+        for bad in (0, -5):
+            with self.subTest(timeout_docker_scout=bad):
+                with self.assertRaises(ValueError):
+                    DocksecConfig(timeout_docker_scout=bad)
+
+        with patch.dict(os.environ, {"DOCKSEC_TIMEOUT_DOCKER_SCOUT": "-1"}):
+            with self.assertRaises(ValueError):
+                DocksecConfig.from_env()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,6 +5,7 @@ written against the observable behavior a user or a CI job would see rather than
 against implementation details.
 """
 
+import contextlib
 import os
 import tempfile
 import unittest
@@ -142,13 +143,10 @@ class TestFilePathValidation(unittest.TestCase):
     def setUp(self):
         from docksec.docker_scanner import DockerSecurityScanner
         self.validate = DockerSecurityScanner._validate_file_path
-        self._original_cwd = os.getcwd()
-
-    def tearDown(self):
-        os.chdir(self._original_cwd)
 
     # Relative paths resolve against the real process working directory, so
-    # these tests chdir rather than patching Path.cwd.
+    # these tests chdir rather than patching Path.cwd. They leave the folder
+    # before it is deleted, because Windows cannot delete the current directory.
     def test_relative_parent_path_is_accepted(self):
         """The monorepo case: each service in its own directory."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -158,8 +156,8 @@ class TestFilePathValidation(unittest.TestCase):
             target = root / "service-b" / "Dockerfile"
             target.write_text("FROM alpine\n")
 
-            os.chdir(root / "service-a")
-            self.assertEqual(self.validate("../service-b/Dockerfile"), target)
+            with contextlib.chdir(root / "service-a"):
+                self.assertEqual(self.validate("../service-b/Dockerfile"), target)
 
     def test_simple_relative_paths_still_work(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -167,9 +165,9 @@ class TestFilePathValidation(unittest.TestCase):
             target = root / "Dockerfile"
             target.write_text("FROM alpine\n")
 
-            os.chdir(root)
-            self.assertEqual(self.validate("Dockerfile"), target)
-            self.assertEqual(self.validate("./Dockerfile"), target)
+            with contextlib.chdir(root):
+                self.assertEqual(self.validate("Dockerfile"), target)
+                self.assertEqual(self.validate("./Dockerfile"), target)
 
     def test_absolute_path_outside_the_cwd_is_accepted(self):
         """Scanning a Dockerfile elsewhere on disk is ordinary usage, and is

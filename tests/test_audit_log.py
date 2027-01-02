@@ -421,6 +421,7 @@ def test_append_failure_once_records_follow_up_with_exit_3(tmp_path, monkeypatch
     assert len(records) == 1
     assert records[0]["exit_code"] == 3
     assert "Audit log write failed" in records[0]["error"]
+    assert "run finished with exit code 3" in records[0]["error"]
 
 
 def test_append_failure_once_keeps_gated_record_exit_1(tmp_path, monkeypatch):
@@ -456,6 +457,7 @@ def test_append_failure_once_keeps_gated_record_exit_1(tmp_path, monkeypatch):
     assert len(records) == 1
     assert records[0]["exit_code"] == 1
     assert "Audit log write failed" in records[0]["error"]
+    assert "run finished with exit code 1" in records[0]["error"]
 
 
 def test_append_failure_keeps_gated_exit_code_1(tmp_path, monkeypatch):
@@ -2153,3 +2155,49 @@ def test_passphrase_and_token_secrets_still_redacted():
     assert record["targets"]["compose_file"] == REDACTED
     assert record["fix"]["files_edited"] == [REDACTED] * len(secret_paths)
     assert record["fix"]["rules"] == [REDACTED] * len(secret_ids)
+
+
+def test_sanitize_error_preserves_exit_code_after_audit_write_failure():
+    assert (
+        audit_log._sanitize_error(
+            "Scan failed; Audit log write failed (AuditAppendError); "
+            "run finished with exit code 3"
+        )
+        == "Scan failed; Audit log write failed (AuditAppendError); "
+        "run finished with exit code 3"
+    )
+    assert (
+        audit_log._sanitize_error(
+            "Audit log write failed (OSError); run finished with exit code 1"
+        )
+        == "Audit log write failed (OSError); run finished with exit code 1"
+    )
+    assert (
+        audit_log._sanitize_error("Audit log write failed (OSError) exit code 2")
+        == "Audit log write failed (OSError); run finished with exit code 2"
+    )
+    assert (
+        audit_log._sanitize_error(
+            "Audit log write failed (secret_token); run finished with exit code 3"
+        )
+        == "Audit log write failed; run finished with exit code 3"
+    )
+    assert (
+        audit_log._sanitize_error(
+            "ValueError: secret; run finished with exit code 3"
+        )
+        == "ValueError: run failed"
+    )
+    assert (
+        audit_log._sanitize_error(
+            "Audit log write failed (OSError); run finished with exit code 3 secret"
+        )
+        == "Audit log write failed (OSError)"
+    )
+    assert (
+        audit_log._sanitize_error(
+            "Audit log write failed (OSError); "
+            "run finished with exit code 123456789012345678901234"
+        )
+        == "Audit log write failed (OSError)"
+    )
