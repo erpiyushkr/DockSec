@@ -29,6 +29,12 @@ def test_load_docker_file_reads_utf8_under_cp1252_locale(tmp_path, monkeypatch):
     assert loaded == content
 
 
+def test_load_docker_file_reads_a_comment_in_another_encoding(tmp_path):
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_bytes(b"# Jos\xe9\nFROM alpine:3.22\n")
+    assert load_docker_file(str(dockerfile)) == "# Jos\ufffd\nFROM alpine:3.22\n"
+
+
 def test_generate_csv_report_writes_utf8_under_cp1252_locale(tmp_path, monkeypatch):
     _force_cp1252_default_encoding(monkeypatch)
     generator = ReportGenerator(image_name="app:1.0", results_dir=str(tmp_path))
