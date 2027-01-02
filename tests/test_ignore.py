@@ -111,7 +111,8 @@ def test_timestamp_expiry_skips_only_invalid_entry(tmp_path, expires):
 
 
 @pytest.mark.parametrize(
-    "key", ["expire", "expiry", "expired", "Expires", "exipres", "expires_on", "expiration"]
+    "key", ["expire", "expiry", "expired", "Expires", "exipres", "expiration",
+            "expires_on", "expires_at", "expiry_date", "expiration_date"]
 )
 def test_misspelled_expires_skips_the_entry(tmp_path, key):
     """A temporary waiver must not become permanent because of a typing mistake."""
@@ -144,10 +145,13 @@ def test_other_extra_keys_keep_the_entry(tmp_path):
         "    status: not_affected\n"
         "    export: false\n"
         "    2026: note\n"
+        "    expiry_note: reviewed every year\n"
+        "    expiration_reason: none\n"
+        "    expires_note: permanent\n"
         "  - id: CVE-2024-2222\n"
         "    reason: fix pending\n"
         "    expires: 2099-12-31\n"
-        "    expiry_note: agreed with the vendor\n",
+        "    expiry: agreed with the vendor\n",
     )
 
     entries, warnings = load_ignore_file(path)
