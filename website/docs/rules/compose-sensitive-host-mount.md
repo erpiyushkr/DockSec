@@ -11,6 +11,9 @@ title: "compose-sensitive-host-mount: Sensitive host directory mounted"
 A service bind-mounts `/`, `/etc`, `/root`, `/run`, `/var/run`, `/proc`, or `/sys`,
 or a path inside one of them (for example `/etc/passwd` or `/root/.ssh`).
 
+A named volume counts as well when its `driver_opts` bind such a path (`o: bind` with the
+path in `device`).
+
 ## Example
 
 ```yaml

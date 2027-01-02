@@ -17,6 +17,7 @@ from docksec.chains import (
     _mounts_docker_socket,
     _normalize_posix_path,
     _parse_volume,
+    resolve_host_path_volumes,
 )
 from docksec.dockerfile import final_user
 from docksec.enums import Severity
@@ -140,6 +141,7 @@ class ComposeScanner:
             if not isinstance(self.data, dict):
                 logger.error("Invalid compose file: not a dictionary")
                 return False
+            resolve_host_path_volumes(self.data)
             return True
         except Exception as e:
             logger.error(f"Failed to parse compose file: {e}")

@@ -1054,6 +1054,15 @@ class TestSharedVolumeEscalation(unittest.TestCase):
         self.assertIn("'uploads'", shared[0]["title"])
         self.assertNotIn("/etc", shared[0]["title"])
 
+    def test_named_volume_that_binds_a_host_path_is_a_host_mount(self):
+        stack = _stack({
+            "web": {"image": "nginx", "ports": ["80:80"], "volumes": ["h:/host"]},
+        })
+        stack["volumes"] = {"h": {"driver_opts": {"type": "none", "o": "bind", "device": "/etc"}}}
+        found = chains.detect(stack)
+        self.assertEqual([c["chain_id"] for c in found], ["chain-exposed-host-mount"])
+        self.assertIn("/etc", found[0]["title"] + found[0]["narrative"])
+
 
 class TestChainQuality(unittest.TestCase):
     def test_chains_are_ordered_most_severe_first(self):

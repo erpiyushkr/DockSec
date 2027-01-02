@@ -916,6 +916,32 @@ def test_other_mounts_are_not_sensitive_host_mounts(tmp_path, volume):
     assert not [i for i in ids if i.endswith("-mount")]
 
 
+@pytest.mark.parametrize("options, mount, expected", [
+    ("{type: none, o: bind, device: /}", "h:/host", ["compose-sensitive-host-mount"]),
+    ("{type: none, o: 'bind,ro', device: /etc}", "h:/host:ro", ["compose-sensitive-host-mount"]),
+    ("{o: rbind, device: /etc}", "{type: volume, source: h, target: /x}",
+     ["compose-sensitive-host-mount"]),
+    ("{o: bind, device: /var/run/docker.sock}", "h:/s", ["compose-docker-socket-mount"]),
+    ("{type: none, o: bind, device: /srv/data}", "h:/data", []),
+    ("{type: nfs, o: 'addr=10.0.0.1,rw', device: ':/etc'}", "h:/data", []),
+    # A volume that no mount uses, and a tmpfs.
+    ("{type: none, o: bind, device: /}", "other:/data", []),
+    ("{type: tmpfs, device: tmpfs, o: size=1m}", "h:/data", []),
+])
+def test_named_volume_that_binds_a_host_path(tmp_path, options, mount, expected):
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text(
+        f"services:\n  web:\n    image: app:1\n    volumes:\n      - {mount}\n"
+        f"volumes:\n  other:\n  h:\n    driver_opts: {options}\n"
+    )
+    scanner = ComposeScanner(str(compose))
+    assert scanner.parse() is True
+    mounts = [f for f in scanner.scan() if f["VulnerabilityID"].endswith("-mount")]
+    assert [f["VulnerabilityID"] for f in mounts] == expected
+    # The line of the service's volumes, not of the volume definition.
+    assert all(f["Target"] == "docker-compose.yml:web:5" for f in mounts)
+
+
 def test_docker_socket_mount_emits_only_the_socket_rule(tmp_path):
     ids = _rule_ids(tmp_path, "{image: 'app:1', volumes: ['/var/run/docker.sock:/s']}")
     mounts = [i for i in ids if i.endswith("-mount")]

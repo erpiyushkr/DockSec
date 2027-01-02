@@ -266,6 +266,49 @@ def _parse_volume(entry) -> Optional[Tuple[str, bool]]:
     return source, read_only
 
 
+def _host_path_volumes(compose_data: Dict) -> Dict[str, Tuple[str, bool]]:
+    """Top-level volumes that bind a host path, as ``{name: (path, read_only)}``.
+
+    The local driver does this with ``type: none``, ``o: bind`` and the host path
+    in ``device``. A service that mounts such a volume gets the host path.
+    """
+    volumes = compose_data.get("volumes")
+    found = {}
+    for name, volume in volumes.items() if isinstance(volumes, dict) else []:
+        options = volume.get("driver_opts") if isinstance(volume, dict) else None
+        if not isinstance(options, dict):
+            continue
+        device = str(options.get("device") or "").strip()
+        flags = {flag.strip().lower() for flag in str(options.get("o") or "").split(",")}
+        if device.startswith("/") and flags & {"bind", "rbind"}:
+            found[str(name)] = (device, "ro" in flags)
+    return found
+
+
+def resolve_host_path_volumes(compose_data: Dict) -> None:
+    """Replace named volumes that bind a host path with that path, in place.
+
+    The checks then see ``data:/host`` as the bind mount it is. Only the entries
+    change, so the line numbers of the lists stay.
+    """
+    host_paths = _host_path_volumes(compose_data)
+    services = compose_data.get("services")
+    for config in services.values() if isinstance(services, dict) else []:
+        volumes = config.get("volumes") if isinstance(config, dict) else None
+        for index, entry in enumerate(volumes if isinstance(volumes, list) else []):
+            source, read_only = _parse_volume(entry) or ("", False)
+            if source not in host_paths:
+                continue
+            path, volume_read_only = host_paths[source]
+            target = entry.get("target") if isinstance(entry, dict) else str(entry).split(":")[1]
+            volumes[index] = {
+                "type": "bind",
+                "source": path,
+                "target": target,
+                "read_only": read_only or volume_read_only,
+            }
+
+
 def _normalize_posix_path(path: str) -> str:
     """Normalize redundant slashes and dot segments while keeping POSIX roots."""
     collapsed = posixpath.normpath("/" + path.lstrip("/"))
@@ -351,6 +394,7 @@ def detect(compose_data: Optional[Dict], findings: Optional[List[Dict]] = None) 
     services = compose_data.get("services") or {}
     if not isinstance(services, dict) or not services:
         return []
+    resolve_host_path_volumes(compose_data)
 
     # Build a view of each service once; the rules below are queries over it.
     url_credentials = _url_credentials(services)
