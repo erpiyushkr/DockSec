@@ -321,6 +321,44 @@ def test_fix_run_records_files_edited_and_finding_delta(tmp_path, monkeypatch):
     assert "USER" in dockerfile.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("source", ["ignore file", "disabled rules"])
+def test_fix_rescan_leaves_out_waived_rules(tmp_path, monkeypatch, capsys, source):
+    """Both counts must leave out the same rules, or a fix looks like a regression."""
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text('FROM python:3.12\nCMD ["python"]\n', encoding="utf-8")
+    audit_path = tmp_path / "audit.ndjson"
+    root, latest, healthcheck = (
+        {"VulnerabilityID": rule, "Severity": severity, "Target": str(dockerfile),
+         "PkgName": "dockerfile", "Title": rule}
+        for rule, severity in (("DS002", "HIGH"), ("DS001", "MEDIUM"), ("DS026", "LOW"))
+    )
+    results = _results(
+        findings=[root, latest, healthcheck],
+        dockerfile_findings=[root, latest, healthcheck],
+        image_scan={"skipped": True, "success": True},
+    )
+    argv = ["docksec", str(dockerfile), "--scan-only", "--fix", "--force", "--offline",
+            "--audit-log", str(audit_path)]
+    settings = tmp_path / "settings.yml"
+    if source == "ignore file":
+        settings.write_text(
+            "ignores:\n  - {id: ds001, reason: accepted}\n  - {id: DS026, reason: accepted}\n",
+            encoding="utf-8",
+        )
+        argv += ["--no-config", "--ignore-file", str(settings)]
+    else:
+        settings.write_text("rules:\n  disabled: [ds001, DS026]\n", encoding="utf-8")
+        argv += ["--config", str(settings)]
+
+    with patch("docksec.findings.scan_dockerfile_findings",
+               return_value=([latest, healthcheck], [])):
+        _run(tmp_path, monkeypatch, argv, _scanner(results))
+
+    fix = _read_records(audit_path)[0]["fix"]
+    assert (fix["findings_before"], fix["findings_after"]) == (1, 0)
+    assert "Dockerfile findings: 1 -> 0 (1 resolved)" in capsys.readouterr().out
+
+
 def test_unwritable_audit_log_path_exits_2(tmp_path, monkeypatch):
     blocker = tmp_path / "blocker"
     blocker.write_text("not a directory", encoding="utf-8")

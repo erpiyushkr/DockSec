@@ -23,9 +23,10 @@ import os
 import re
 import shutil
 import subprocess
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from docksec.dockerfile import build_stages, final_stages, final_user
+from docksec.ignore import apply_ignores
 from docksec.provenance import DockerfileError, _instruction_records, find_base_images
 from docksec.utils import get_custom_logger
 
@@ -427,8 +428,13 @@ def _free_backup_path(path: str) -> str:
     return candidate
 
 
-def rescan(dockerfile_path: str, offline: bool = False) -> Optional[int]:
+def rescan(
+    dockerfile_path: str, offline: bool = False, excluded_rules: Iterable[str] = ()
+) -> Optional[int]:
     """Count findings in the file as it now stands.
+
+    ``excluded_rules`` are the rules that are waived or disabled. The count from
+    before the edit leaves them out, so this one must as well.
 
     Returns None when the scan could not run. A failed scan reports zero
     findings, which would otherwise render as "7 -> 0 (7 resolved)" and claim a
@@ -449,7 +455,8 @@ def rescan(dockerfile_path: str, offline: bool = False) -> Optional[int]:
             # is not comparable with the one taken before the edit.
             logger.debug(f"Re-scan reported errors: {errors}")
             return None
-        return len(found)
+        kept, _, _ = apply_ignores(found, [{"id": rule} for rule in excluded_rules])
+        return len(kept)
     except Exception as exc:  # noqa: BLE001 - a failed rescan is not a failed fix
         logger.debug(f"Re-scan failed: {exc}")
         return None

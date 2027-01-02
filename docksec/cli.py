@@ -1291,6 +1291,7 @@ def _main_impl(audit_state: _AuditState) -> int:
             # Apply ignore-file suppressions before scoring, reports, JSON
             # output, and the --fail-on gate see the findings.
             ignore_path = args.ignore_file
+            ignore_entries = []
             if not ignore_path:
                 from docksec.ignore import find_default_ignore_file
                 ignore_path = find_default_ignore_file()
@@ -1501,7 +1502,10 @@ def _main_impl(audit_state: _AuditState) -> int:
                 # audit_state.fix before applying anything, and mutates
                 # that same dict as the outcome settles.
                 fix_applied = _apply_autofix(
-                    output, args, results, audit_state
+                    output, args, results, audit_state,
+                    excluded_rules=[
+                        *disabled_rules, *(entry["id"] for entry in ignore_entries)
+                    ],
                 )
                 if fix_applied is False:
                     scan_ok = False
@@ -1637,11 +1641,12 @@ def _report_manual_fixes(output, needs_review):
         output.detail(f"  - {edit.get('instruction')} ({edit.get('reason')})")
 
 
-def _apply_autofix(output, args, results, audit_state=None):
+def _apply_autofix(output, args, results, audit_state=None, excluded_rules=()):
     """Apply the safe subset of the fix plan to the Dockerfile.
 
     Returns True on success, False when the run should be treated as
-    failed, and None when there was nothing to do. The outcome detail
+    failed, and None when there was nothing to do. ``excluded_rules`` are the
+    waived and disabled rules, which the re-scan must not count. The outcome detail
     for the audit log (files edited and the findings count before and
     after) is published through ``audit_state`` as described below. Refuses to edit a file with uncommitted
     changes unless --force: git is the real undo, so the tool makes sure git is
@@ -1759,7 +1764,7 @@ def _apply_autofix(output, args, results, audit_state=None):
     result.findings_before = before
     try:
         result.findings_after = autofix.rescan(
-            dockerfile, offline=bool(args.offline)
+            dockerfile, offline=bool(args.offline), excluded_rules=excluded_rules
         )
     except Exception as exc:  # noqa: BLE001 - edits stand, rescan failed
         output.error(f"Fixes applied but re-scan failed: {exc}")
