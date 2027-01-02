@@ -188,6 +188,8 @@ ignores:
 Suppressed findings are removed before scoring, reports, `--json` output, and
 the `--fail-on` gate. Expired entries stop applying automatically (with a
 warning), and entries without a reason are flagged so waivers stay auditable.
+An entry with a misspelled `expires` key, such as `expire`, is skipped with a
+warning, so a typing mistake cannot make a temporary waiver permanent.
 Commit the file to version control so suppressions are reviewed like any other
 change.
 
